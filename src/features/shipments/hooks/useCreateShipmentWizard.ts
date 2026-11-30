@@ -11,7 +11,7 @@ import { useAddItem, useItems } from '@/api/items'
 import { useBusinessSettings } from '@/api/settings'
 import { useShipbubbleSettings, useShippingMethods } from '@/api/shipping-settings'
 import { packageTotal, useCreateShipment, useDeliveryPartners, useShipmentRates } from '@/api/shipments'
-import type { CatalogItem, CheckoutMethod, CreateShipmentResult, DeliveryPartner, PackageItem } from '@/api/types'
+import type { CatalogItem, CheckoutMethod, CreateShipmentResult, DeliveryPartner, ItemSize, PackageItem } from '@/api/types'
 import type { IconName } from '@/components/ui/Icon'
 import { useClipboard } from '@/hooks/useClipboard'
 import { useDisclosure } from '@/hooks/useDisclosure'
@@ -33,11 +33,22 @@ export type DeliveryMode = 'shipbubble' | 'inhouse' | 'mock'
 const toPackageItems = (products: PackageItemValues[]): PackageItem[] => products.map((product, index) => ({ id: index + 1, ...product }))
 
 /** A saved item as a package line; a 0 weight stays blank so the default package weight applies. */
-const lineFromCatalog = (item: CatalogItem, quantity: number): PackageItemValues => ({ name: item.name, quantity: String(quantity), amount: item.price, weight: Number(item.weight) > 0 ? item.weight : '', productId: item.productId, catalogId: item.id })
+const lineFromCatalog = (item: CatalogItem, quantity: number, size?: ItemSize): PackageItemValues => ({
+  name: item.name,
+  quantity: String(quantity),
+  amount: size?.price || item.price,
+  weight: Number(item.weight) > 0 ? item.weight : '',
+  productId: item.productId,
+  catalogId: item.id,
+  ...(size?.id ? { variationId: size.id, variationName: size.name } : {}),
+})
 
 /** The package line that came from this saved item, if any. */
-const lineIndexFor = (products: PackageItemValues[], item: CatalogItem) =>
-  products.findIndex(line => (line.catalogId !== undefined && line.catalogId === item.id) || (Boolean(item.productId) && line.productId === item.productId))
+const lineIndexFor = (products: PackageItemValues[], item: CatalogItem, variationId?: string) =>
+  products.findIndex(line =>
+    ((line.catalogId !== undefined && line.catalogId === item.id) || (Boolean(item.productId) && line.productId === item.productId)) &&
+    (line.variationId ?? '') === (variationId ?? ''),
+  )
 
 const INHOUSE_COLORS = ['#286B43', '#3664E8', '#752DA8', '#D38A25', '#2A8C8C', '#E84855']
 
@@ -123,10 +134,10 @@ export function useCreateShipmentWizard() {
   })
 
   /** Adds a saved item; one already in the package gets more of it instead of a second line. */
-  const addFromCatalog = (item: CatalogItem, quantity = 1) => {
+  const addFromCatalog = (item: CatalogItem, quantity = 1, size?: ItemSize) => {
     const current = getValues('products')
-    const index = lineIndexFor(current, item)
-    if (index === -1) return append(lineFromCatalog(item, Math.min(quantity, MAX_ITEM_QUANTITY)))
+    const index = lineIndexFor(current, item, size?.id)
+    if (index === -1) return append(lineFromCatalog(item, Math.min(quantity, MAX_ITEM_QUANTITY), size))
     const next = Math.min((Number(current[index].quantity) || 1) + quantity, MAX_ITEM_QUANTITY)
     setValue(`products.${index}.quantity`, String(next), { shouldDirty: true, shouldValidate: true })
   }
@@ -155,7 +166,11 @@ export function useCreateShipmentWizard() {
     const values = getValues()
     ratesMutation.mutate(
       {
-        products: toPackageItems(values.products).map(product => ({ productId: product.productId as string, quantity: Number(product.quantity) || 1 })),
+        products: toPackageItems(values.products).map(product => ({
+          productId: product.productId as string,
+          ...(product.variationId ? { variationId: product.variationId } : {}),
+          quantity: Number(product.quantity) || 1,
+        })),
         customer: { ...values.customer, email: values.customer.email.trim(), state: values.customer.state, city: values.customer.city.trim() || undefined },
         ...(values.note.trim() ? { note: values.note.trim() } : {}),
       },
@@ -304,9 +319,12 @@ export function useCreateShipmentWizard() {
     addProduct: itemPicker.open,
     addFromCatalog,
     /** How many of this saved item the package already has (0 = none). */
-    quantityInPackage: (item: CatalogItem) => {
-      const index = lineIndexFor(products, item)
-      return index === -1 ? 0 : Number(products[index].quantity) || 1
+    quantityInPackage: (item: CatalogItem, variationId?: string | null) => {
+      const lines = products.filter(line =>
+        ((line.catalogId !== undefined && line.catalogId === item.id) || (Boolean(item.productId) && line.productId === item.productId)) &&
+        (variationId === null || (line.variationId ?? '') === (variationId ?? '')),
+      )
+      return lines.reduce((sum, line) => sum + (Number(line.quantity) || 1), 0)
     },
     setQuantity,
     maxQuantity: MAX_ITEM_QUANTITY,
@@ -327,7 +345,7 @@ export function useCreateShipmentWizard() {
         const current = products[editIndex]
         // A changed name, price or weight no longer matches the saved product, so it's saved again at booking.
         const changed = current.name !== values.name || current.amount !== values.amount || current.weight !== values.weight
-        update(editIndex, { ...current, ...values, productId: changed ? undefined : current.productId, catalogId: changed ? undefined : current.catalogId })
+        update(editIndex, { ...current, ...values, productId: changed ? undefined : current.productId, catalogId: changed ? undefined : current.catalogId, variationId: changed ? undefined : current.variationId, variationName: changed ? undefined : current.variationName })
         setEditIndex(null)
       },
     },

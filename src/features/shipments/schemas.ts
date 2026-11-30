@@ -14,6 +14,8 @@ export const packageItemSchema = z.object({
   productId: z.string().optional(),
   /** The item-list entry this line came from, so picking it again adds to this line. */
   catalogId: z.number().optional(),
+  variationId: z.string().optional(),
+  variationName: z.string().optional(),
 })
 
 const customerSchema = z.object({

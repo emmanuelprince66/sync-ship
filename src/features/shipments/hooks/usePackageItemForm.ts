@@ -23,6 +23,6 @@ export function usePackageItemForm({ open, initial, onSave }: { open: boolean; i
     /** Blank weight: the business's default package weight is used. */
     usesDefaultWeight: !(Number(weight) > 0),
     // Keep the saved-product link when editing a line picked from the list.
-    onSubmit: form.handleSubmit(values => onSave({ ...values, productId: initial.productId, catalogId: initial.catalogId })),
+    onSubmit: form.handleSubmit(values => onSave({ ...values, productId: initial.productId, catalogId: initial.catalogId, variationId: initial.variationId, variationName: initial.variationName })),
   }
 }

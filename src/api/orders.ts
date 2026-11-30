@@ -4,9 +4,9 @@
  *  GET   order/single/{order_id}/
  *  POST  order/track_shipment/{order_id}/                                  (refresh Shipbubble tracking)
  *  PATCH order/change_shipping/{order_id}/?status=PENDING|SHIPPED|DELIVERED
- *  POST  order/fetch_shipment_rate/{business_id}/                          { products, address, note } → { reference, request_token, couriers }
+ *  POST  order/fetch_shipment_rate/{business_id}/                          { products: [{ product_id, variation_id?, quantity }], address, note } → { reference, request_token, couriers }
  *  POST  order/business/create_order_shipbubble/{reference}/               { customer, payment_status, payment_method?, bank?, amount_paid?, request_token, service_code, courier_id, channel }
- *  POST  order/business/create_order_inhouse/{business_id}/                { products, address, shipping_date?, note?, customer, payment_status, payment_method?, bank?, amount_paid?, shipping_id }
+ *  POST  order/business/create_order_inhouse/{business_id}/                { products: [{ product_id, variation_id?, quantity }], address, shipping_date?, note?, customer, payment_status, payment_method?, bank?, amount_paid?, shipping_id }
  *  PATCH order/mark-paid/{order_id}/                                       { status, amount?, method?: BANK|CASH, bank? }
  *  POST  customer/{business_id}/                                           { name, phone, email }
  *  GET   order/shipping_dimention/  ·  GET order/shipping_category/
@@ -216,7 +216,7 @@ export const fetchShipmentRates = async ({ products, customer, note }: RateReque
   const response = await apiRequest<unknown>(`order/fetch_shipment_rate/${requireBusinessId()}/`, {
     method: 'POST',
     body: {
-      products: products.map(product => ({ product_id: product.productId, quantity: product.quantity })),
+      products: products.map(product => ({ product_id: product.productId, ...(product.variationId ? { variation_id: product.variationId } : {}), quantity: product.quantity })),
       address: addressPayload(customer),
       ...(note ? { note } : {}),
     },
@@ -272,7 +272,7 @@ export type InhouseDelivery = { shippingMethodId: string; name: string; fee: num
 /** POST order/business/create_order_inhouse/{business_id}/ — order delivered with one of the business's own rates. */
 export const createInhouseOrder = async (input: CreateShipmentInput & { delivery: InhouseDelivery; payment: OrderPayment }): Promise<Shipment> => {
   const businessId = requireBusinessId()
-  const products = input.products.filter(product => product.productId).map(product => ({ product_id: product.productId as string, quantity: Number(product.quantity) || 1 }))
+  const products = input.products.filter(product => product.productId).map(product => ({ product_id: product.productId as string, ...(product.variationId ? { variation_id: product.variationId } : {}), quantity: Number(product.quantity) || 1 }))
   if (!products.length) throw new Error('Pick the items from your item list to create this order')
   const customer = { ...input.customer, email: input.customer.email ?? '', state: input.customer.state ?? '' }
   const customerId = input.customerId ?? await createCustomer(businessId, input.customer)

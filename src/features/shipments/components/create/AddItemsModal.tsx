@@ -13,9 +13,11 @@ import { useItemPicker } from '../../hooks/useItemPicker'
 
 type Picker = ReturnType<typeof useItemPicker>
 
-/** One saved item: picture, name, price, weight, availability, how many to add, and Add. */
+/** One saved item: picture, name, price, weight, optional size, quantity, and Add. */
 function PickerRow({ item, picker, max }: { item: CatalogItem; picker: Picker; max: number }) {
-  const inPackage = picker.inPackage(item)
+  const sizes = item.sizes?.filter(size => size.id) ?? []
+  const variationId = picker.variationFor(item)
+  const inPackage = picker.inPackage(item, sizes.length > 0 ? variationId || null : undefined)
   const room = picker.roomFor(item)
   const weight = Number(item.weight) > 0 ? `${item.weight} kg` : 'Default weight'
   return <li className={cn('flex flex-wrap items-center gap-3 rounded-2xl border bg-white p-3 sm:flex-nowrap', inPackage ? 'border-[#B9D9BF] bg-[#FAFDF9]' : 'border-[#E2EAE5]', !item.inStock && 'opacity-70')}>
@@ -34,10 +36,17 @@ function PickerRow({ item, picker, max }: { item: CatalogItem; picker: Picker; m
         </div>
       </div>
     </div>
+    {sizes.length > 0 && item.inStock && <label className="basis-full text-[10px] font-bold text-[#7D8E85] sm:basis-auto sm:flex-1">
+      Size
+      <select value={variationId} onChange={event => picker.setVariationFor(item, event.target.value)} className="mt-1 h-10 w-full rounded-xl border border-[#DCE7E0] bg-white px-3 text-xs font-semibold text-[#17382C] outline-none focus:border-[#529661]">
+        <option value="">Choose a size</option>
+        {sizes.map(size => <option key={size.id} value={size.id}>{size.name} · {formatNaira(size.price || item.price)}</option>)}
+      </select>
+    </label>}
     {item.inStock
       ? <div className="ml-auto flex shrink-0 items-center gap-2">
         <QuantityStepper value={Math.min(picker.quantityFor(item), Math.max(room, 1))} onChange={value => picker.setQuantityFor(item, value)} max={Math.max(room, 1)} label={`How many ${item.name} to add`} size="sm"/>
-        <Button variant="secondary" icon="plus" disabled={room < 1} onClick={() => picker.add(item)} className="h-10 px-3.5 text-xs">{room < 1 ? `Max ${max}` : 'Add'}</Button>
+        <Button variant="secondary" icon="plus" disabled={room < 1} onClick={() => picker.add(item)} className="h-10 px-3.5 text-xs">{sizes.length > 0 && !variationId ? 'Choose size' : room < 1 ? `Max ${max}` : 'Add'}</Button>
       </div>
       : <span className="ml-auto text-[11px] font-semibold text-[#8A9891]">Turn it on in Items to ship it</span>}
   </li>
@@ -49,7 +58,7 @@ function PickerBody({ wizard }: { wizard: CreateShipmentWizard }) {
   const hasItems = wizard.allItems.length > 0
 
   return <>
-    <ModalHeader title="Add items" description="Pick from your saved items and choose how many." onClose={itemPicker.close} className="shrink-0 px-5 pt-5 sm:px-6"/>
+    <ModalHeader title="Add items" description="Pick a saved item, choose a size if needed, and set the quantity." onClose={itemPicker.close} className="shrink-0 px-5 pt-5 sm:px-6"/>
     <div className="shrink-0 px-5 pb-3 pt-4 sm:px-6">
       <SearchInput value={picker.search} onChange={picker.setSearch} placeholder="Search by name or SKU" className="flex h-11 items-center gap-2 rounded-xl border border-[#DCE7E0] bg-white px-3.5 text-[#7B8B83] focus-within:border-[#529661] focus-within:ring-4 focus-within:ring-[#529661]/10" inputClassName="w-full bg-transparent text-sm font-semibold text-[#09261C] outline-none placeholder:font-medium placeholder:text-[#9AABA3]"/>
     </div>

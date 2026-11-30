@@ -27,7 +27,7 @@ function ItemRow({ index, wizard }: { index: number; wizard: CreateShipmentWizar
   const invalid = Boolean(wizard.errors.products?.[index])
   if (!item) return null
   const quantity = Number(item.quantity) || 1
-  const name = item.name || 'Untitled item'
+  const name = `${item.name || 'Untitled item'}${item.variationName ? ` · ${item.variationName}` : ''}`
   return <div className={cn('rounded-2xl border bg-white p-3 sm:p-3.5', invalid ? 'border-[#E8B4AE]' : 'border-[#DDE7E1]')}>
     <div className="flex items-center gap-3">
       <ItemImage src={wizard.lineImage(index)} alt={name} className="h-12 w-12 shrink-0 rounded-xl" iconSize={18}/>
@@ -70,12 +70,25 @@ export function PackageStep({ wizard }: { wizard: CreateShipmentWizard }) {
       {catalogLoading
         ? <MediaCardGridSkeleton count={3} className="grid grid-cols-2 gap-3 sm:grid-cols-3" imageClassName="h-24"/>
         : <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{catalog.slice(0, 6).map(item => {
-          const inPackage = quantityInPackage(item)
-          return <button type="button" key={item.id} onClick={() => addFromCatalog(item)} aria-label={`Add ${item.name}${inPackage ? ` (${inPackage} in package)` : ''}`} className={cn('group relative overflow-hidden rounded-2xl border bg-white text-left transition hover:border-[#529661] hover:shadow-[0_8px_24px_rgba(19,63,43,.08)]', inPackage ? 'border-[#529661]' : 'border-[#DFE8E2]')}>
-            <ItemImage src={item.image} alt={item.name} className="h-24 w-full" iconSize={22}/>
-            {inPackage > 0 && <span className="absolute right-2 top-2 rounded-full bg-[#09261C] px-2 py-0.5 text-[10px] font-extrabold text-white">× {inPackage}</span>}
-            <div className="p-3"><div className="truncate text-[11px] font-extrabold text-[#28483B]">{item.name}</div><div className="mt-1 flex items-center justify-between text-[9px] text-[#87968F]"><span>{Number(item.weight) > 0 ? `${item.weight} kg` : 'Default weight'}</span><span className="font-extrabold text-[#438352]">{inPackage ? '+ 1 more' : '+ Add'}</span></div></div>
-          </button>
+          const sizes = item.sizes?.filter(size => size.id) ?? []
+          const inPackage = quantityInPackage(item, sizes.length > 0 ? null : undefined)
+          return sizes.length > 0
+            ? <div key={item.id} className={cn('overflow-hidden rounded-2xl border bg-white', inPackage ? 'border-[#529661]' : 'border-[#DFE8E2]')}>
+              <div className="relative">
+                <ItemImage src={item.image} alt={item.name} className="h-24 w-full" iconSize={22}/>
+                {inPackage > 0 && <span className="absolute right-2 top-2 rounded-full bg-[#09261C] px-2 py-0.5 text-[10px] font-extrabold text-white">× {inPackage}</span>}
+              </div>
+              <div className="p-3">
+                <div className="truncate text-[11px] font-extrabold text-[#28483B]">{item.name}</div>
+                <div className="mt-1 text-[9px] text-[#87968F]">Choose a size</div>
+                <div className="mt-2 flex flex-wrap gap-1.5">{sizes.map(size => <button key={size.id} type="button" onClick={() => addFromCatalog(item, 1, size)} aria-label={`Add ${item.name}, ${size.name}`} className="rounded-lg border border-[#DCE7E0] px-2 py-1 text-[9px] font-extrabold text-[#438352] hover:border-[#529661] hover:bg-[#F3F8F3]">{size.name} · {formatNaira(size.price || item.price)}</button>)}</div>
+              </div>
+            </div>
+            : <button type="button" key={item.id} onClick={() => addFromCatalog(item)} aria-label={`Add ${item.name}${inPackage ? ` (${inPackage} in package)` : ''}`} className={cn('group relative overflow-hidden rounded-2xl border bg-white text-left transition hover:border-[#529661] hover:shadow-[0_8px_24px_rgba(19,63,43,.08)]', inPackage ? 'border-[#529661]' : 'border-[#DFE8E2]')}>
+              <ItemImage src={item.image} alt={item.name} className="h-24 w-full" iconSize={22}/>
+              {inPackage > 0 && <span className="absolute right-2 top-2 rounded-full bg-[#09261C] px-2 py-0.5 text-[10px] font-extrabold text-white">× {inPackage}</span>}
+              <div className="p-3"><div className="truncate text-[11px] font-extrabold text-[#28483B]">{item.name}</div><div className="mt-1 flex items-center justify-between text-[9px] text-[#87968F]"><span>{Number(item.weight) > 0 ? `${item.weight} kg` : 'Default weight'}</span><span className="font-extrabold text-[#438352]">{inPackage ? '+ 1 more' : '+ Add'}</span></div></div>
+            </button>
         })}</div>}
     </div>}
     {fields.length === 0

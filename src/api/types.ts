@@ -46,6 +46,9 @@ export type PackageItem = {
   weight: string
   /** Set when the line came from a live catalog product; required for live rates. */
   productId?: string
+  /** Selected virtual-product size; sent on live rate and in-house order requests. */
+  variationId?: string
+  variationName?: string
 }
 
 /** One saved gallery picture of an item. */
@@ -132,7 +135,7 @@ export type RateQuote = { reference: string; requestToken: string; rates: Delive
 
 export type RateRequestInput = {
   /** Live catalog products only (PackageItem.productId). */
-  products: { productId: string; quantity: number }[]
+  products: { productId: string; variationId?: string; quantity: number }[]
   customer: CustomerDetails & { email: string; state: string }
   note?: string
 }
