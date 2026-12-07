@@ -1,4 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
+import { useRef, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 import { errorMessage } from '@/api/auth'
@@ -6,7 +7,7 @@ import { useCreateCustomer, useUpdateCustomer, type Customer, type CustomerInput
 import { NIGERIAN_STATES } from '@/features/shipments/constants'
 import { customerSchema, GENDER_OPTIONS, NOTES_MAX_LENGTH, type CustomerValues } from '../schemas'
 import { useCustomerPhoneLookup } from './useCustomerPhoneLookup'
-import type { AddressSuggestion } from '@/lib/address'
+import { centroidByStateName, fetchAddressFromCoordinates, type AddressSuggestion } from '@/lib/address'
 
 const isFullDate = (value: string) => /^\d{4}-\d{2}-\d{2}/.test(value)
 
@@ -44,9 +45,27 @@ export function useCustomerForm(customer: Customer | null, onClose: (saved?: Cus
   const update = useUpdateCustomer()
   const form = useForm<CustomerValues>({ resolver: zodResolver(customerSchema), defaultValues: toValues(customer) })
   const { control, setValue, setError, formState } = form
-  const [phone, state, notes] = useWatch({ control, name: ['phone', 'state', 'notes'] })
+  const [phone, state, city, notes] = useWatch({ control, name: ['phone', 'state', 'city', 'notes'] })
   const [street, latitude, longitude] = useWatch({ control, name: ['address', 'latitude', 'longitude'] })
-  const clearPin = () => { setValue('latitude', ''); setValue('longitude', '') }
+  const clearPin = () => { setValue('latitude', ''); setValue('longitude', ''); setPinnedOnMap(false) }
+  /** True when the pin was placed on the map: editing the street text (flat, gate) then keeps it. */
+  const [pinnedOnMap, setPinnedOnMap] = useState(false)
+  const mapLookupRef = useRef(0)
+
+  /** A pin dropped or dragged on the map is the address point; street, state and city fill in only where empty. */
+  const pinOnMap = async (lat: number, lng: number) => {
+    setValue('latitude', lat.toFixed(6), { shouldDirty: true })
+    setValue('longitude', lng.toFixed(6), { shouldDirty: true })
+    setPinnedOnMap(true)
+    const request = ++mapLookupRef.current
+    const found = await fetchAddressFromCoordinates(lat, lng).catch(() => null)
+    if (!found || request !== mapLookupRef.current) return
+    const { getValues } = form
+    if (!getValues('address').trim()) setValue('address', found.address || found.label, { shouldDirty: true, shouldValidate: true })
+    const matched = matchState(found.state, NIGERIAN_STATES)
+    if (!getValues('state') && matched) setValue('state', matched, { shouldDirty: true })
+    if (!getValues('city').trim() && found.city) setValue('city', found.city, { shouldDirty: true })
+  }
   const lookup = useCustomerPhoneLookup(phone, customer?.id)
 
   // A saved state the list doesn't know still has to show.
@@ -64,7 +83,8 @@ export function useCustomerForm(customer: Customer | null, onClose: (saved?: Cus
     addressField: {
       value: street,
       isPinned: Boolean(latitude && longitude),
-      onChange: (value: string) => { setValue('address', value, { shouldDirty: true }); if (latitude || longitude) clearPin() },
+      // A map pin survives typing (adding a flat number or landmark); a search pin doesn't.
+      onChange: (value: string) => { setValue('address', value, { shouldDirty: true }); if ((latitude || longitude) && !pinnedOnMap) clearPin() },
       onSelect: (suggestion: AddressSuggestion) => {
         setValue('address', suggestion.address || suggestion.label, { shouldDirty: true, shouldValidate: true })
         const matched = matchState(suggestion.state, NIGERIAN_STATES)
@@ -72,7 +92,16 @@ export function useCustomerForm(customer: Customer | null, onClose: (saved?: Cus
         if (suggestion.city) setValue('city', suggestion.city, { shouldDirty: true })
         setValue('latitude', suggestion.latitude)
         setValue('longitude', suggestion.longitude)
+        setPinnedOnMap(false)
       },
+    },
+    /** The draggable map under the street search (hidden when Google Maps isn't available). */
+    addressMap: {
+      latitude,
+      longitude,
+      fallbackCenter: centroidByStateName(state, city),
+      onPin: pinOnMap,
+      pinnedOnMap,
     },
     /** State and city edited by hand also drop the pin (the backend then has no wrong point to keep). */
     registerLocation: (name: 'state' | 'city') => form.register(name, { onChange: clearPin }),

@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useFieldArray, useForm, useWatch } from 'react-hook-form'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
@@ -17,7 +17,7 @@ import { useClipboard } from '@/hooks/useClipboard'
 import { useDisclosure } from '@/hooks/useDisclosure'
 import { usePermissions } from '@/hooks/usePermissions'
 import { paths, settingsPath } from '@/routes/paths'
-import type { AddressSuggestion } from '@/lib/address'
+import { centroidByStateName, fetchAddressFromCoordinates, type AddressSuggestion } from '@/lib/address'
 import { NIGERIAN_STATES } from '../constants'
 import { emptyPackageItem, MAX_ITEM_QUANTITY, shipmentFormDefaults, shipmentFormSchema, type PackageItemValues, type PaymentMethodValue, type PaymentStatusValue, type ShipmentFormValues } from '../schemas'
 import { shortAddress } from '../utils'
@@ -254,7 +254,24 @@ export function useCreateShipmentWizard() {
   }
 
   const touch = { shouldDirty: true, shouldValidate: true } as const
-  const clearPin = () => { setValue('customer.latitude', ''); setValue('customer.longitude', '') }
+  const clearPin = () => { setValue('customer.latitude', ''); setValue('customer.longitude', ''); setPinnedOnMap(false) }
+  /** True when the merchant placed the pin on the map: editing the street text (flat, gate) then keeps it. */
+  const [pinnedOnMap, setPinnedOnMap] = useState(false)
+  const mapLookupRef = useRef(0)
+
+  /** A pin dropped or dragged on the map: it is the delivery point; the address fills in only where empty. */
+  const pinOnMap = async (latitude: number, longitude: number) => {
+    setValue('customer.latitude', latitude.toFixed(6))
+    setValue('customer.longitude', longitude.toFixed(6))
+    setPinnedOnMap(true)
+    const request = ++mapLookupRef.current
+    const found = await fetchAddressFromCoordinates(latitude, longitude).catch(() => null)
+    if (!found || request !== mapLookupRef.current) return
+    if (!getValues('customer.address').trim()) setValue('customer.address', found.address || found.label, touch)
+    if (!getValues('customer.city').trim() && found.city) setValue('customer.city', found.city, touch)
+    const state = matchState(found.state)
+    if (!getValues('customer.state') && state) setValue('customer.state', state, touch)
+  }
 
   /**
    * sink's customer pick: name, phone and email from the profile when it has them; the delivery address,
@@ -271,6 +288,7 @@ export function useCreateShipmentWizard() {
     // The saved point comes along when the customer has one (sink trusts it only as a pair).
     setValue('customer.latitude', address?.latitude && address.longitude ? address.latitude : '')
     setValue('customer.longitude', address?.latitude && address.longitude ? address.longitude : '')
+    setPinnedOnMap(false)
   }
 
   /** sink's applyAddressSuggestion: the street line, city and state from the pick, and its coordinates pinned. */
@@ -281,6 +299,7 @@ export function useCreateShipmentWizard() {
     if (state) setValue('customer.state', state, touch)
     setValue('customer.latitude', suggestion.latitude)
     setValue('customer.longitude', suggestion.longitude)
+    setPinnedOnMap(false)
   }
 
   const close = () => navigate(paths.dashboard)
@@ -384,8 +403,17 @@ export function useCreateShipmentWizard() {
       hasCoordinates: Boolean(customer.latitude && customer.longitude),
       proximity: shipbubble.data?.settings.latitude && shipbubble.data.settings.longitude ? { latitude: shipbubble.data.settings.latitude, longitude: shipbubble.data.settings.longitude } : null,
       // Typing over the address drops the pinned point: a rider shouldn't go to the address that was replaced.
-      onChange: (value: string) => { setValue('customer.address', value, { shouldDirty: true, shouldValidate: Boolean(errors.customer?.address) }); clearPin() },
+      // A map pin survives typing (the merchant is adding a flat number or landmark to it).
+      onChange: (value: string) => { setValue('customer.address', value, { shouldDirty: true, shouldValidate: Boolean(errors.customer?.address) }); if (!pinnedOnMap) clearPin() },
       onSelect: pickAddress,
+    },
+    /** The draggable map under the address search (hidden when Google Maps isn't available). */
+    deliveryMap: {
+      latitude: customer.latitude,
+      longitude: customer.longitude,
+      fallbackCenter: centroidByStateName(customer.state, customer.city),
+      onPin: pinOnMap,
+      pinnedOnMap,
     },
     /** City and state edited by hand also drop the pinned point (the city centre is used instead). */
     registerLocation: (name: 'customer.city' | 'customer.state') => register(name, { onChange: clearPin }),

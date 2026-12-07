@@ -33,7 +33,7 @@ export const formatAccuracy = (metres: number) =>
   metres < 1_000 ? `${Math.round(metres)}m` : `${(metres / 1_000).toFixed(metres < 10_000 ? 1 : 0)}km`
 
 type PinMethod = 'search' | 'gps'
-type PinSource = 'search' | 'gps' | 'typed' | null
+type PinSource = 'search' | 'gps' | 'map' | 'typed' | null
 
 export const useShipbubbleSettingsForm = ({ saved, onClose }: { saved: ShipbubbleState | undefined; onClose: () => void }) => {
   const save = useSaveShipbubble()
@@ -141,21 +141,27 @@ export const useShipbubbleSettingsForm = ({ saved, onClose }: { saved: Shipbubbl
       return
     }
 
-    // Commit the pin before the lookup — a slow or failed reverse geocode must never cost the fix.
+    commitPin(latitude, longitude, 'gps', accuracy)
+    setGpsStatus('success')
+  }
+
+  /** A pin from the device (GPS) or the map (tap / drag). Committed before the lookup — a slow or failed reverse geocode must never cost the pin. */
+  const commitPin = (latitude: number, longitude: number, source: 'gps' | 'map', accuracy: number | null) => {
     cancelGeocode()
+    const request = geocodeRequestRef.current
     setRegionUnlocked(false)
     setCoordinates(latitude, longitude)
-    setPinSource('gps')
+    setPinSource(source)
     setSearchPinFailed(false)
     setPinLock({ state: false, city: false })
-    setGpsAccuracy(Number.isFinite(accuracy) ? Math.round(accuracy) : null)
-    setGpsStatus('success')
+    setGpsAccuracy(accuracy != null && Number.isFinite(accuracy) ? Math.round(accuracy) : null)
 
     // Fill the address in behind it, purely as confirmation. Failure is silent by design.
     setResolvingAddress(true)
     fetchAddressFromCoordinates(latitude, longitude)
       .then(suggestion => {
-        if (!suggestion) return
+        // A newer pin (another drag, a pick) came in while this was looking up.
+        if (!suggestion || request !== geocodeRequestRef.current) return
         setResolvedAddress(suggestion.label || suggestion.address || null)
         applyAddressSuggestion({ ...suggestion, latitude: latitude.toFixed(6), longitude: longitude.toFixed(6) })
         setPinLock(regionLockFor(suggestion))
@@ -298,7 +304,9 @@ export const useShipbubbleSettingsForm = ({ saved, onClose }: { saved: Shipbubbl
     handleSave,
     lookupEnabled: isAddressLookupEnabled(),
     // pin
-    pinMethod, switchPinMethod, pinSource, hasCoordinates, searchPinFailed, resolvedAddress, resolvingAddress,
+    pinMethod, switchPinMethod, pinSource, hasCoordinates,
+    /** The map pin was tapped or dragged. */
+    pinOnMap: (latitude: number, longitude: number) => commitPin(latitude, longitude, 'map', null), searchPinFailed, resolvedAddress, resolvingAddress,
     gps: { status: gpsStatus, error: gpsError, accuracy: gpsAccuracy, liveAccuracy, capture: captureGps },
     geocodeStatus,
     handleAddressPicked, handleStreetTyped,

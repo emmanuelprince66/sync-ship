@@ -1,6 +1,7 @@
 import type { CheckoutMethod } from '@/api/types'
 import { Field } from '@/components/ui/Field'
 import { Icon, type IconName } from '@/components/ui/Icon'
+import PinMap from '@/components/ui/PinMap'
 import { SelectField } from '@/components/ui/SelectField'
 import { CustomerPickerModal } from '@/features/customers'
 import { AddressAutocomplete } from '@/features/settings/components/shipping/AddressAutocomplete'
@@ -15,7 +16,7 @@ const options: { id: CheckoutMethod; icon: IconName; title: string; text: string
 ]
 
 export function CheckoutMethodStep({ wizard }: { wizard: CreateShipmentWizard }) {
-  const { method, setMethod, register, errors, total, stateOptions, hasStoreLink, pickup, showStoreItemsNote, customerPicker, pickCustomer, deliveryAddress, registerLocation } = wizard
+  const { method, setMethod, register, errors, total, stateOptions, hasStoreLink, pickup, showStoreItemsNote, customerPicker, pickCustomer, deliveryAddress, deliveryMap, registerLocation } = wizard
   return <div>
     <div className="mb-6"><div className="text-lg font-black text-[#0F3124]">Who will complete checkout?</div><div className="mt-1 text-xs text-[#7E8E86]">Choose how you want to confirm the address and delivery payment.</div></div>
     <div className="grid gap-4 md:grid-cols-2" role="radiogroup" aria-label="Checkout method">
@@ -36,6 +37,7 @@ export function CheckoutMethodStep({ wizard }: { wizard: CreateShipmentWizard })
         <div className="md:col-span-2"><Field label="Email address" type="email" autoComplete="email" placeholder="customer@email.com" hint="Delivery partners send tracking updates here" error={errors.customer?.email?.message} {...register('customer.email')}/></div>
         {/* Searching fills City and State below and pins the location, so it comes first (as in sink). */}
         <div className="md:col-span-2"><AddressAutocomplete label="Delivery address" placeholder="Start typing the delivery address..." hint="Pick a suggestion to fill the city and state." error={errors.customer?.address?.message} {...deliveryAddress}/></div>
+        <PinMap className="md:col-span-2" {...deliveryMap}/>
         <Field label="City (optional)" autoComplete="address-level2" placeholder="e.g. Lekki" {...registerLocation('customer.city')}/>
         <SelectField label="State" options={stateOptions} {...registerLocation('customer.state')}/>
       </div>

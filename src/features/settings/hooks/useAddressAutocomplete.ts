@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useDebounce } from '@/hooks/useDebounce'
 import { useDismiss } from '@/hooks/useDismiss'
-import { fetchAddressSuggestions, type AddressSuggestion, type Coordinates } from '@/lib/address'
+import { fetchAddressSuggestions, resolveSuggestion, type AddressSuggestion, type Coordinates } from '@/lib/address'
+import { preloadGoogleMaps } from '@/lib/googleMapsBrowser'
 
 /**
  * What a picked suggestion reads as in the field: the same text the dropdown row showed (street, then
@@ -40,6 +41,11 @@ export const useAddressAutocomplete = ({ value, onChange, onSelect, disabled, pr
   const [suppressed, setSuppressed] = useState<string | null>(value)
   const containerRef = useRef<HTMLDivElement>(null)
   const debouncedQuery = useDebounce(query, 350)
+  /** A Google pick is being turned into coordinates (one details lookup). */
+  const [resolving, setResolving] = useState(false)
+
+  // Warm Google up while the form is being read, so the first search isn't slowed by loading it.
+  useEffect(() => { preloadGoogleMaps() }, [])
 
   // Keep in sync when the parent resets or hydrates the field (adjusting state during render).
   const [lastValue, setLastValue] = useState(value)
@@ -72,7 +78,7 @@ export const useAddressAutocomplete = ({ value, onChange, onSelect, disabled, pr
 
   const typing = query.trim().length >= 3 && query !== debouncedQuery && suppressed !== query
   // Spans typing → debounce → response, so the spinner is continuous.
-  const isBusy = typing || (isSearching && shouldSearch)
+  const isBusy = typing || (isSearching && shouldSearch) || resolving
   const tooShort = query.trim().length < 3
 
   return {
@@ -98,7 +104,11 @@ export const useAddressAutocomplete = ({ value, onChange, onSelect, disabled, pr
       setSuggestions([])
       setIsOpen(false)
       setIsSearching(false)
-      onSelect({ ...suggestion, address: text })
+      if (suggestion.latitude && suggestion.longitude) { onSelect({ ...suggestion, address: text }); return }
+      setResolving(true)
+      resolveSuggestion(suggestion)
+        .then(resolved => onSelect({ ...resolved, address: text }))
+        .finally(() => setResolving(false))
     },
   }
 }

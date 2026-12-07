@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import type { ShipbubbleState } from '@/api/shipping-settings'
 import { Button } from '@/components/ui/Button'
+import PinMap from '@/components/ui/PinMap'
+import { centroidByStateName } from '@/lib/address'
 import { Field } from '@/components/ui/Field'
 import { Icon, type IconName } from '@/components/ui/Icon'
 import { Modal, ModalTitle } from '@/components/ui/Modal'
@@ -69,7 +71,7 @@ function PinnedCard({ form }: { form: ShipbubbleSettingsForm }) {
           <p className="mt-1 text-[11px] text-[#4D7656]">
             {pinSource === 'gps'
               ? gps.accuracy != null ? `From your device's location, accurate to about ${formatAccuracy(gps.accuracy)}` : "From your device's location"
-              : pinSource === 'search' ? 'From the address you picked' : pinSource === 'typed' ? 'Found from the address you entered' : 'Saved from a previous setup'}
+              : pinSource === 'map' ? 'You placed this pin on the map' : pinSource === 'search' ? 'From the address you picked' : pinSource === 'typed' ? 'Found from the address you entered' : 'Saved from a previous setup'}
           </p>
         </div>
       </div>
@@ -116,6 +118,13 @@ function PickupStep({ form }: { form: ShipbubbleSettingsForm }) {
             </div>}
 
           {form.hasCoordinates && <PinnedCard form={form}/>}
+
+          <PinMap
+            latitude={settings.latitude}
+            longitude={settings.longitude}
+            fallbackCenter={centroidByStateName(settings.state, settings.city)}
+            onPin={form.pinOnMap}
+          />
 
           {form.pinMethod === 'gps' && gps.status === 'error' && gps.error && <div className="rounded-xl border border-[#F3C9C3] bg-[#FFF3F1] p-3">
             <p className="text-xs font-semibold text-[#B23D33]">{gps.error}</p>

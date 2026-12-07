@@ -1,4 +1,5 @@
 import type { Customer } from '@/api/customers'
+import PinMap from '@/components/ui/PinMap'
 import { AddressAutocomplete } from '@/features/settings/components/shipping/AddressAutocomplete'
 import { Button } from '@/components/ui/Button'
 import { Field } from '@/components/ui/Field'
@@ -47,6 +48,7 @@ function CustomerForm({ customer, onClose }: Omit<Props, 'open'>) {
 
         <div className="mt-1 text-[10px] font-extrabold uppercase tracking-[.08em] text-[#899891]">Address (optional)</div>
         <AddressAutocomplete label="Street address" placeholder="Start typing the address, e.g. 22 Awolowo Road" hint="Pick a suggestion to fill the state and city." error={errors.address?.message} value={form.addressField.value} onChange={form.addressField.onChange} onSelect={form.addressField.onSelect} hasCoordinates={form.addressField.isPinned}/>
+        <PinMap {...form.addressMap}/>
         <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
           <Select label="State" placeholder="Select state" options={form.stateOptions} error={errors.state?.message} {...form.registerLocation('state')}/>
           <Field label="City" placeholder="e.g. Ikeja" autoComplete="off" error={errors.city?.message} {...form.registerLocation('city')}/>

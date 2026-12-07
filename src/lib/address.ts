@@ -1,5 +1,6 @@
 import { City, State } from 'country-state-city'
 import { env } from '@/config/env'
+import { googlePlaceDetails, googleReverseGeocode, googleSuggestions, isGoogleMapsEnabled } from './googleMapsBrowser'
 
 /**
  * Address lookup for the Shipbubble pickup point — a port of sink-inventory's
@@ -11,6 +12,9 @@ import { env } from '@/config/env'
  * Same request parameters, same response mapping. With no key set, lookup is
  * reported as disabled and the form falls back to the state/city pickers plus
  * city-centroid coordinates, exactly like sink-inventory with GEOAPIFY_KEY unset.
+ *
+ * Providers, best first: Google (lib/googleMapsBrowser, VITE_GOOGLE_MAPS_API_KEY),
+ * then Geoapify. Each falls through when not configured, refused, slow or empty.
  *
  * Coordinate resolution order (unchanged from sink-inventory):
  *   1. coordinates from a picked suggestion or GPS fix  (street-level)
@@ -34,6 +38,8 @@ export type AddressSuggestion = {
   longitude: string
   precision: string
   secondary?: string
+  /** Google suggestions only: they carry no coordinates until picked (see resolveSuggestion). */
+  placeId?: string
 }
 
 export type Coordinates = { latitude: string; longitude: string }
@@ -45,7 +51,7 @@ const GEOAPIFY_REVERSE = 'https://api.geoapify.com/v1/geocode/reverse'
 /** Shipbubble is Nigeria-only. Unfiltered, "Allen Avenue" returns Texas. */
 const COUNTRY_FILTER = 'countrycode:ng'
 
-export const isAddressLookupEnabled = () => Boolean(env.geoapifyKey)
+export const isAddressLookupEnabled = () => isGoogleMapsEnabled() || Boolean(env.geoapifyKey)
 
 // ─── Mapping (lib/geoapify.ts) ──────────────────────────────────────────────
 
@@ -97,6 +103,22 @@ const geoapifyError = (data: { message?: string; error?: string } | null, fallba
 export const fetchAddressSuggestions = async (query: string, opts?: { limit?: number; proximity?: Coordinates | null }): Promise<LookupResult> => {
   const q = (query || '').trim()
   if (q.length < 3) return { success: true, data: [] }
+  const near = opts?.proximity?.latitude && opts.proximity.longitude ? { lat: Number(opts.proximity.latitude), lng: Number(opts.proximity.longitude) } : null
+  const google = await googleSuggestions(q, { near })
+  if (google && google.length > 0) return { success: true, data: google.slice(0, opts?.limit ?? 6) }
+  return geoapifySuggestions(q, opts)
+}
+
+/** A picked suggestion with coordinates: Google picks need one details lookup; Geoapify ones already have them. */
+export const resolveSuggestion = async (suggestion: AddressSuggestion): Promise<AddressSuggestion> => {
+  if (suggestion.latitude && suggestion.longitude) return suggestion
+  if (!suggestion.placeId) return suggestion
+  const details = await googlePlaceDetails(suggestion.placeId)
+  // On failure keep the picked text; coordinates then fall back to the city centroid.
+  return details ? { ...details, secondary: suggestion.secondary } : suggestion
+}
+
+const geoapifySuggestions = async (q: string, opts?: { limit?: number; proximity?: Coordinates | null }): Promise<LookupResult> => {
   if (!env.geoapifyKey) return { success: true, disabled: true, data: [], message: 'Address lookup is not configured (VITE_GEOAPIFY_KEY is unset)' }
 
   const url = new URL(GEOAPIFY_AUTOCOMPLETE)
@@ -121,6 +143,8 @@ export const fetchAddressSuggestions = async (query: string, opts?: { limit?: nu
 
 /** GPS fix → readable address. Null on no match, no key or any failure — never an error worth showing. */
 export const fetchAddressFromCoordinates = async (latitude: number, longitude: number): Promise<AddressSuggestion | null> => {
+  const google = await googleReverseGeocode(latitude, longitude)
+  if (google) return google
   if (!env.geoapifyKey) return null
   const url = new URL(GEOAPIFY_REVERSE)
   url.searchParams.set('lat', String(latitude))
@@ -161,7 +185,8 @@ export const fetchAddressFromCoordinates = async (latitude: number, longitude: n
 export const geocodeAddress = async (street: string, city: string, state: string, stateIso?: string): Promise<AddressSuggestion | null> => {
   const bareState = (name: string) => name.replace(/\s+state$/i, '').trim().toLowerCase()
   try {
-    const res = await fetchAddressSuggestions([street, city, state].filter(part => part.trim()).join(', '), { limit: 5 })
+    // Geoapify only: this runs silently as people type, so it shouldn't spend Google lookups.
+    const res = await geoapifySuggestions([street, city, state].filter(part => part.trim()).join(', '), { limit: 5 })
     const inState = (s: AddressSuggestion) => bareState(s.state || '') === bareState(state) || (!!stateIso && s.stateCode === stateIso)
     const match = res.data.find(inState)
     return match?.latitude && match.longitude ? match : null
