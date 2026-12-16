@@ -88,7 +88,7 @@ export function TransferModal(props: TransferModalProps) {
         ? <Button onClick={flow.continueTransfer} disabled={!flow.beneficiary?.name} className="h-12 flex-1">Continue</Button>
         : <>
           <Button variant="outline" onClick={flow.back} className="h-12">Back</Button>
-          <Button onClick={flow.submit} disabled={flow.pin.length !== 4} loading={flow.submitting} icon="send" className="h-12 flex-1">{flow.submitting ? 'Processing…' : `Send ${formatBalance(Number(flow.amount) || 0)}`}</Button>
+          <Button onClick={flow.submit} disabled={flow.pin.length !== 4 || flow.unconfirmed} loading={flow.submitting} icon="send" className="h-12 flex-1">{flow.submitting ? 'Processing…' : `Send ${formatBalance(Number(flow.amount) || 0)}`}</Button>
         </>}
     </div>
   </Modal>

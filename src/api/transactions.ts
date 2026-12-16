@@ -7,6 +7,8 @@ import { fetchBankList } from './banks'
 import { useCurrentBusiness, useCurrentBusinessId, type BusinessBank } from './business'
 import { asRecord, at, isLive, listFrom, num, str } from './http'
 import { queryKeys } from './query-keys'
+import { paymentMethodLabel, paymentMethodOf } from '@/lib/payment-method'
+import { sendWalletTransfer } from './send-transfer'
 
 /**
  * Wallet & transactions — a direct port of sink-inventory's Transactions page data
@@ -119,7 +121,8 @@ const mapTrx = (value: unknown, index: number): WalletTrx => {
     accountNumber: str(trx.account_number),
     bankName: str(trx.bank_name),
     type: str(trx.type).toUpperCase() === 'CREDIT' ? 'CREDIT' : 'DEBIT',
-    channel: str(trx.mode) || str(trx.source) || '-',
+    // How it was paid. The API's `mode` is where the sale happened ("STORE"), which told nobody anything.
+    channel: paymentMethodLabel(paymentMethodOf({ method: str(trx.payment_method), mode: str(trx.mode) || str(trx.source), type: str(trx.type).toUpperCase() === 'CREDIT' ? 'CREDIT' : 'DEBIT', description: str(trx.description) || str(trx.narration), accountNumber: str(trx.account_number), bankName: str(trx.bank_name) })),
     isBnpl: trx.is_bnpl === true,
     bnplReference: str(asRecord(trx.bnpl_details).order_reference),
     amount: num(trx.amount),
@@ -136,7 +139,7 @@ const getWalletPage = async (bankId: string, query: TransactionQuery): Promise<W
   const params = new URLSearchParams({ page: String(query.page), limit: String(query.limit ?? TRANSACTIONS_PAGE_SIZE) })
   if (query.search) params.set('search', query.search)
   if (query.filter === 'CREDIT' || query.filter === 'DEBIT') params.set('type', query.filter)
-  if (query.filter === 'ONLINE') params.set('mode', 'ONLINE')
+  if (query.filter === 'ONLINE') params.set('payment_method', 'ONLINE')
   if (query.startDate) params.set('start_date', query.startDate)
   if (query.endDate) params.set('end_date', query.endDate)
   const response = await apiRequest<unknown>(`wallet/${bankId}/?${params.toString()}`)
@@ -218,16 +221,16 @@ export const useExpenseCategories = (enabled: boolean) => {
   return useQuery({ queryKey: ['categories', 'EXPENSES', businessId], queryFn: () => getExpenseCategories(businessId as string), enabled: enabled && (Boolean(businessId) || !isLive()), staleTime: 5 * 60 * 1000 })
 }
 
-export type TransferInput = { bankId: string; pin: string; ref: string; amount: string; narration: string; categoryId?: string }
+export type TransferInput = { bankId: string; pin: string; ref: string; amount: string; narration: string; categoryId?: string; accountNumber: string; totalDebit: number }
 
-const transfer = async ({ bankId, pin, ref, amount, narration, categoryId }: TransferInput) => {
+const transfer = async ({ bankId, pin, ref, amount, narration, categoryId, accountNumber, totalDebit }: TransferInput) => {
   if (!isLive()) return mockDelay({ transaction_id: `TRF${Date.now()}` }, 900)
-  return apiRequest<unknown>(`wallet/transfer/${bankId}/`, { method: 'POST', body: { pin, ref, amount, narration, category: categoryId } })
+  return sendWalletTransfer(bankId, { pin, ref, amount, narration, category: categoryId }, { amount: Number(amount), totalDebit, accountNumber })
 }
 
 export const useTransfer = () => {
   const queryClient = useQueryClient()
-  return useMutation({ mutationFn: transfer, onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.wallet }) })
+  return useMutation({ mutationFn: transfer, onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.wallet }) })
 }
 
 /** Pulls the transaction id out of a transfer response (sink: extractTransactionId). */
@@ -251,15 +254,15 @@ export const useCreateSubAccount = () => {
 const MOCK_BANKS: BusinessBank[] = [{ id: 'mock-bank', bank_name: 'VFD Microfinance Bank', account_number: '1028459731', account_name: 'Kemi Adeyemi Stores Ltd', is_sub: false }]
 
 const MOCK_TRX: WalletTrx[] = [
-  { id: 'a91f3c2e7b6d', accountName: 'Seyi Martins', accountNumber: '0123456789', bankName: 'GTBank', type: 'CREDIT', channel: 'ONLINE', isBnpl: false, bnplReference: '', amount: 48000, charges: 0, description: 'Order SH-28442', status: 'SUCCESS', createdAt: new Date().toISOString(), reference: 'TRF-28442' },
-  { id: 'b72e1d4a9c03', accountName: 'Kwik Delivery', accountNumber: '2034567810', bankName: 'Access Bank', type: 'DEBIT', channel: 'TRANSFER', isBnpl: false, bnplReference: '', amount: 4650, charges: 10, description: 'Delivery fee', status: 'SUCCESS', createdAt: new Date(Date.now() - 86400000).toISOString(), reference: 'TRF-28451' },
-  { id: 'c5d8e2f1a3b4', accountName: 'Amaka Nwosu', accountNumber: '0099887766', bankName: 'Akawopay', type: 'CREDIT', channel: 'ONLINE', isBnpl: true, bnplReference: 'AKW-1042', amount: 32500, charges: 0, description: 'Akawopay settlement', status: 'PENDING', createdAt: new Date(Date.now() - 2 * 86400000).toISOString(), reference: 'AKW-1042' },
+  { id: 'a91f3c2e7b6d', accountName: 'Seyi Martins', accountNumber: '0123456789', bankName: 'GTBank', type: 'CREDIT', channel: 'Online', isBnpl: false, bnplReference: '', amount: 48000, charges: 0, description: 'Order SH-28442', status: 'SUCCESS', createdAt: new Date().toISOString(), reference: 'TRF-28442' },
+  { id: 'b72e1d4a9c03', accountName: 'Kwik Delivery', accountNumber: '2034567810', bankName: 'Access Bank', type: 'DEBIT', channel: 'Bank transfer', isBnpl: false, bnplReference: '', amount: 4650, charges: 10, description: 'Delivery fee', status: 'SUCCESS', createdAt: new Date(Date.now() - 86400000).toISOString(), reference: 'TRF-28451' },
+  { id: 'c5d8e2f1a3b4', accountName: 'Amaka Nwosu', accountNumber: '0099887766', bankName: 'Akawopay', type: 'CREDIT', channel: 'Online', isBnpl: true, bnplReference: 'AKW-1042', amount: 32500, charges: 0, description: 'Akawopay settlement', status: 'PENDING', createdAt: new Date(Date.now() - 2 * 86400000).toISOString(), reference: 'AKW-1042' },
 ]
 
 const getMockWalletPage = (query: TransactionQuery): Promise<WalletAccountPage> => {
   const term = query.search.toLowerCase()
   const rows = MOCK_TRX.filter(trx =>
-    (query.filter === 'ALL' || (query.filter === 'ONLINE' ? trx.channel === 'ONLINE' : trx.type === query.filter)) &&
+    (query.filter === 'ALL' || (query.filter === 'ONLINE' ? trx.channel === 'Online' : trx.type === query.filter)) &&
     (!term || [trx.accountName, trx.description, trx.id].some(value => value.toLowerCase().includes(term))))
   const sum = (type: WalletTrx['type']) => MOCK_TRX.filter(trx => trx.type === type).reduce((total, trx) => total + trx.amount, 0)
   return mockDelay({ wallet: { balance: 184350, accountName: 'Kemi Adeyemi Stores Ltd', accountNumber: '1028459731', bankName: 'VFD Microfinance Bank' }, inflow: sum('CREDIT'), outflow: sum('DEBIT'), transactions: rows, pages: 1, total: rows.length })

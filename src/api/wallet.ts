@@ -8,6 +8,7 @@ import { asRecord, at, formatShortDate, isLive, listFrom, num, str } from './htt
 import { db } from './mock-data'
 import { queryKeys } from './query-keys'
 import type { BankAccount, Wallet, WalletTransaction } from './types'
+import { sendWalletTransfer } from './send-transfer'
 
 /**
  * Wallet, same endpoints as sink-inventory. The wallet is keyed on the
@@ -117,7 +118,7 @@ const withdrawLive = async ({ amount, pin, narration }: WithdrawInput, wallet: W
   const ref = str(at(enquiry, 'data.ref')) || str(at(enquiry, 'ref'))
   if (!ref) throw new Error('We could not verify your settlement account. Try again shortly.')
 
-  await apiRequest<unknown>(`wallet/transfer/${wallet.walletBankId}/`, { method: 'POST', body: { pin, ref, amount, narration: narration || 'Wallet withdrawal' } })
+  await sendWalletTransfer(wallet.walletBankId, { pin, ref, amount, narration: narration || 'Wallet withdrawal' }, { amount, totalDebit: amount, accountNumber: account.accountNumber })
   return { amount }
 }
 

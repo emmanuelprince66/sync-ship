@@ -3,6 +3,8 @@ import { toast } from 'sonner'
 import { errorMessage } from '@/api/auth'
 import { extractTransactionId, transferCharge, transferStampDuty, useBeneficiaryEnquiry, useExpenseCategories, useRecentBeneficiaries, useTransfer, useTransferBanks, type RecentBeneficiary } from '@/api/transactions'
 import type { ReceiptDetails } from '../types'
+import { isProcessing } from '@/api/send-transfer'
+import { UnconfirmedError } from '@/lib/api-error'
 
 type Options = { open: boolean; bankId: string | null; senderName: string; fromLabel: string; onDone: (receipt: ReceiptDetails) => void; onClose: () => void }
 
@@ -20,6 +22,8 @@ export function useTransferFlow({ open, bankId, senderName, fromLabel, onDone, o
   const [narration, setNarration] = useState('')
   const [pin, setPin] = useState('')
   const [error, setError] = useState('')
+  /** Sent, and nobody can say yet whether it went through: sending again is blocked until this is closed. */
+  const [unconfirmed, setUnconfirmed] = useState(false)
 
   const banks = useTransferBanks(open)
   const categories = useExpenseCategories(open && step === 2)
@@ -34,7 +38,7 @@ export function useTransferFlow({ open, bankId, senderName, fromLabel, onDone, o
   const stamp = transferStampDuty(amount)
 
   const reset = () => {
-    setStep(1); setBankCode(''); setAccountNumber(''); setAmount(''); setCategoryId(''); setNarration(''); setPin(''); setError('')
+    setStep(1); setBankCode(''); setAccountNumber(''); setAmount(''); setCategoryId(''); setNarration(''); setPin(''); setError(''); setUnconfirmed(false)
   }
   const close = () => { reset(); onClose() }
 
@@ -54,10 +58,11 @@ export function useTransferFlow({ open, bankId, senderName, fromLabel, onDone, o
   }
 
   const submit = () => {
+    if (unconfirmed) return
     if (pin.length !== 4) return setError('Enter your 4-digit transaction PIN.')
     if (!bankId) return toast.error('Select an account before transferring')
     if (!(Number(amount) > 0)) return setError('Enter the amount to send.')
-    transfer.mutate({ bankId, pin, ref: beneficiary?.ref ?? '', amount, narration, categoryId: categoryId || undefined }, {
+    transfer.mutate({ bankId, pin, ref: beneficiary?.ref ?? '', amount, narration, categoryId: categoryId || undefined, accountNumber, totalDebit: Number(amount) + charge + stamp }, {
       onSuccess: response => {
         const receipt: ReceiptDetails = {
           amount: Number(amount),
@@ -68,13 +73,18 @@ export function useTransferFlow({ open, bankId, senderName, fromLabel, onDone, o
           narration,
           transactionId: extractTransactionId(response),
           date: new Date().toISOString(),
-          status: 'Successful',
+          status: isProcessing(response) ? 'Processing' : 'Successful',
         }
-        toast.success('Transfer successful')
+        if (isProcessing(response)) toast.info('Transfer is processing', { description: 'The bank is completing it. Please don’t send it again.' })
+        else toast.success('Transfer successful')
         reset()
         onDone(receipt)
       },
-      onError: transferError => setError(errorMessage(transferError, 'Transfer failed. Please try again.')),
+      onError: transferError => {
+        setPin('')
+        if (transferError instanceof UnconfirmedError) { setUnconfirmed(true); setError('We can’t confirm this transfer yet, and it may have gone through. Close this and check your transactions before sending it again.'); return }
+        setError(errorMessage(transferError, 'Transfer failed. Please try again.'))
+      },
     })
   }
 
@@ -104,8 +114,9 @@ export function useTransferFlow({ open, bankId, senderName, fromLabel, onDone, o
     fromLabel,
     error,
     continueTransfer,
-    back: () => { setStep(1); setError('') },
+    back: () => { if (unconfirmed) return; setStep(1); setError('') },
     submit,
+    unconfirmed,
     submitting: transfer.isPending,
     close,
   }
